@@ -1,0 +1,101 @@
+// 1. Cấu hình kết nối Supabase
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")   // Cổng 6543 (Transaction Mode)
+  directUrl = env("DIRECT_URL")     // Cổng 5432 (Session Mode cho Migration)
+}
+
+// 2. Quản lý Người dùng & Phân quyền
+enum Role {
+  GUEST
+  MOD
+  ADMIN
+}
+
+model User {
+  id            String          @id @default(cuid())
+  email         String          @unique
+  role          Role            @default(GUEST)
+  docsCreated   Documentation[] // Liên kết tới các bài Doc do User này viết
+  createdAt     DateTime        @default(now())
+}
+
+// 3. Hệ thống Chủ đề (Tags/Categories) - Hỗ trợ Cha-Con
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  
+  // Quan hệ đệ quy: Một Category có thể có 1 cha và nhiều con
+  parentId    String?
+  parent      Category?  @relation("SubCategories", fields: [parentId], references: [id])
+  children    Category[] @relation("SubCategories")
+
+  // Liên kết nội dung thuộc chủ đề này
+  tutorials   Tutorial[]
+  materials   StudyMaterial[]
+
+  createdAt   DateTime   @default(now())
+}
+
+// 4. Tutorials (Bài viết hướng dẫn)
+model Tutorial {
+  id              String          @id @default(cuid())
+  title           String
+  slug            String          @unique // Dùng cho URL thân thiện SEO
+  content         String          @db.Text
+  
+  // Thuộc về một Category chính
+  categoryId      String
+  category        Category        @relation(fields: [categoryId], references: [id])
+
+  // Quan hệ Nhiều-Nhiều: Gợi ý các Study Materials liên quan
+  relatedMaterials StudyMaterial[] @relation("TutorialToMaterial")
+
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+// 5. Study Material (Tài liệu học tập: PDF, Video, Link...)
+model StudyMaterial {
+  id          String     @id @default(cuid())
+  name        String
+  url         String
+  type        String?    // e.g., "Video", "GitHub", "Ebook"
+  
+  // Thuộc về một Category
+  categoryId  String
+  category    Category   @relation(fields: [categoryId], references: [id])
+  
+  // Liên kết ngược lại các Tutorials gợi ý tài liệu này
+  tutorials   Tutorial[] @relation("TutorialToMaterial")
+
+  createdAt   DateTime   @default(now())
+}
+
+// 6. Documentation (Chỉ dành cho Mod & Admin)
+model Documentation {
+  id        String   @id @default(cuid())
+  title     String
+  body      String   @db.Text
+  version   String?  // Phiên bản tài liệu (nếu có)
+  
+  // Ai là người tạo tài liệu này?
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// 7. Credentials (Chỉ dành cho Admin quản lý secret keys)
+model Credential {
+  id          String   @id @default(cuid())
+  serviceName String   @unique // e.g., "DISCORD_BOT_TOKEN"
+  secretValue String
+  description String?
+}
